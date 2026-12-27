@@ -1,0 +1,238 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#fff8ec">
+  <meta name="description" content="Discover restaurants, explore menus and order through Twiggy Genie's AI food assistant.">
+  <title>Twiggy Genie — Your Food, Your Way</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="page-decoration decoration-one">✿</div>
+  <div class="page-decoration decoration-two">✦</div>
+  <div class="page-decoration decoration-three">✧</div>
+
+  <header class="topbar">
+    <a class="brand" href="#">
+      <span class="brand-icon">✳</span>
+      <span>Twiggy<span class="brand-accent">Genie</span></span>
+    </a>
+    <div class="top-status"><span class="status-dot"></span> Your AI food companion</div>
+    <button id="logoutBtn" class="logout-btn hidden" type="button">Sign out ↗</button>
+  </header>
+
+  <main>
+    <section id="loginView" class="login-layout">
+      <div class="hero-copy">
+        <div class="eyebrow"><span>✦</span> A LITTLE MAGIC ON YOUR PLATE</div>
+        <h1>Good food.<br><span>Great mood.</span></h1>
+        <p class="hero-description">Discover delicious food, explore local restaurants and order through one simple conversation.</p>
+        <div class="hero-points">
+          <div><span>✦</span> Discover delicious places</div>
+          <div><span>✦</span> Chat your way to a meal</div>
+          <div><span>✦</span> Safe and secure ordering</div>
+        </div>
+        <div class="hero-food-art">
+          <span class="food-float food-pizza">🍕</span>
+          <span class="food-float food-burger">🍔</span>
+          <span class="food-float food-donut">🍩</span>
+          <span class="food-float food-fries">🍟</span>
+          <span class="food-float food-bowl">🥗</span>
+          <div class="food-art-center">Made for<br><strong>food lovers</strong> <span>♥</span></div>
+        </div>
+      </div>
+
+      <div class="login-card">
+        <div class="login-sparkle">✳</div>
+        <div class="eyebrow" id="authEyebrow">WELCOME TO TWIGGY</div>
+        <h2 id="authTitle">Let's get<br><span>something tasty.</span></h2>
+        <p class="muted" id="authSubtitle">Sign in and let the cravings begin.</p>
+
+        <form id="loginForm">
+          <div id="nameField" class="auth-extra">
+            <label for="displayName">Your name</label>
+            <input id="displayName" type="text" maxlength="100" placeholder="What should we call you?">
+          </div>
+
+          <div id="cityField" class="auth-extra">
+            <label for="signupCity">Your city</label>
+            <input id="signupCity" type="text" maxlength="100" placeholder="e.g. Bengaluru">
+          </div>
+
+          <div id="dietField" class="auth-extra">
+            <label for="signupDiet">Food preference</label>
+            <select id="signupDiet">
+              <option value="any">No preference</option>
+              <option value="veg">Vegetarian</option>
+              <option value="nonveg">Non-vegetarian</option>
+              <option value="vegan">Vegan</option>
+              <option value="jain">Jain</option>
+            </select>
+          </div>
+
+          <label for="email">Email address</label>
+          <input id="email" type="email" placeholder="you@example.com" required autocomplete="username">
+
+          <label for="password">Password</label>
+          <input id="password" type="password" placeholder="Enter your password" required minlength="8" autocomplete="current-password">
+
+          <button class="primary-btn full-btn" id="authSubmit" type="submit">Let's go <span>→</span></button>
+        </form>
+
+        <p id="loginError" class="error-message" role="alert" aria-live="polite"></p>
+        <div class="auth-switch">
+          <span id="authSwitchText">New to Twiggy Genie?</span>
+          <button id="authSwitchButton" type="button">Create an account</button>
+        </div>
+        <div class="secure-note">🔒 Secure sign-in · Protected ordering</div>
+        <div class="login-bottom-art">🍓 &nbsp; 🥑 &nbsp; 🍊 &nbsp; 🥐</div>
+      </div>
+    </section>
+
+    <section id="appView" class="dashboard hidden">
+      <section class="welcome-banner">
+        <div class="welcome-copy">
+          <div class="eyebrow"><span>✦</span> YOUR DAILY DOSE OF DELICIOUS</div>
+          <h1>What's cooking,<br><span>foodie?</span></h1>
+          <p>Pick a craving, find your favourite spot, or let Genie surprise you.</p>
+          <button class="banner-button" id="exploreButton" type="button">Explore food <span>↓</span></button>
+        </div>
+        <div class="banner-art">
+          <div class="banner-orbit orbit-one"></div>
+          <div class="banner-orbit orbit-two"></div>
+          <div class="banner-food-main">🍜</div>
+          <span class="banner-food food-a">🥑</span>
+          <span class="banner-food food-b">🍅</span>
+          <span class="banner-food food-c">🥕</span>
+          <span class="banner-food food-d">🌶️</span>
+          <span class="banner-food food-e">🍋</span>
+          <span class="banner-sticker">YUM!<br>✦</span>
+        </div>
+        <div class="banner-bottom-label">FRESH CRAVINGS, HAPPY DAYS</div>
+      </section>
+
+      <section class="cuisine-section" id="exploreSection">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow">FOLLOW YOUR TASTE</div>
+            <h2>Pick your happy place <span>♡</span></h2>
+            <p class="muted">Tap a food corner to explore matching restaurants.</p>
+          </div>
+        </div>
+        <div class="cuisine-grid">
+          <button class="cuisine-tile cuisine-orange" data-cuisine="Indian" type="button"><span class="cuisine-emoji">🍛</span><strong>Indian</strong><small>Spice & soul</small></button>
+          <button class="cuisine-tile cuisine-pink" data-cuisine="Italian" type="button"><span class="cuisine-emoji">🍕</span><strong>Italian</strong><small>Cheesy moments</small></button>
+          <button class="cuisine-tile cuisine-yellow" data-cuisine="Chinese" type="button"><span class="cuisine-emoji">🥡</span><strong>Chinese</strong><small>Wok this way</small></button>
+          <button class="cuisine-tile cuisine-green" data-cuisine="Dessert" type="button"><span class="cuisine-emoji">🍰</span><strong>Desserts</strong><small>Sweet endings</small></button>
+          <button class="cuisine-tile cuisine-purple" data-cuisine="Fast Food" type="button"><span class="cuisine-emoji">🍔</span><strong>Fast food</strong><small>Quick happiness</small></button>
+          <button class="cuisine-tile cuisine-blue" data-cuisine="Healthy" type="button"><span class="cuisine-emoji">🥗</span><strong>Healthy</strong><small>Fresh & bright</small></button>
+        </div>
+      </section>
+
+      <div class="dashboard-grid">
+        <section class="main-column">
+          <section id="restaurantView" class="restaurant-section">
+            <div class="section-heading restaurant-heading">
+              <div>
+                <div class="eyebrow">GOOD PLACES, GREAT PLATES</div>
+                <h2>Restaurants near your cravings</h2>
+                <p class="muted">Choose a restaurant to open its menu.</p>
+              </div>
+              <button id="refreshRestaurants" class="secondary-btn" type="button">↻ Refresh</button>
+            </div>
+            <div class="filter-row">
+              <input id="cityFilter" type="text" placeholder="📍 City">
+              <input id="cuisineFilter" type="text" placeholder="🍽 Cuisine">
+              <button id="searchRestaurants" class="primary-btn" type="button">Find food →</button>
+            </div>
+            <div id="restaurantGrid" class="restaurant-grid">
+              <div class="empty-state">Finding delicious places...</div>
+            </div>
+          </section>
+
+          <section id="menuView" class="menu-section hidden">
+            <div class="menu-toolbar">
+              <button id="backToRestaurants" class="menu-back" type="button">← Back</button>
+              <span class="menu-restaurant-icon" id="menuRestaurantIcon">🍽️</span>
+              <div>
+                <h2 id="menuTitle">Restaurant Menu</h2>
+                <p class="muted" id="menuRestaurantMeta"></p>
+              </div>
+            </div>
+            <div id="menuList" class="menu-list">
+              <div class="empty-state">Loading menu...</div>
+            </div>
+          </section>
+        </section>
+
+        <aside class="side-column">
+          <section class="cart-summary">
+            <div class="cart-title">
+              <div><div class="eyebrow">THE GOOD STUFF</div><h3>Your happy cart</h3></div>
+              <span class="cart-icon">🛍️</span>
+            </div>
+            <div id="cartContent">
+              <div class="cart-empty-art">🥡</div>
+              <p class="muted">Your next delicious order will show up here.</p>
+            </div>
+            <button id="viewCartBtn" class="secondary-btn full-btn" type="button">↻ Refresh cart</button>
+          </section>
+          <div class="side-note">A little food, a lot of happiness. <span>♥</span></div>
+        </aside>
+      </div>
+
+      <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <button id="genieLauncher" class="genie-launcher hidden" type="button" aria-label="Open Genie assistant" aria-expanded="false">
+    <span class="launcher-genie">🧞‍♂️</span>
+    <span class="launcher-sparkle">✦</span>
+    <span class="launcher-label">Ask Genie</span>
+  </button>
+
+  <div id="geniePanel" class="genie-panel hidden" aria-label="Genie assistant">
+    <section class="chat-card">
+      <div class="chat-header">
+        <div class="genie-avatar">🧞‍♂️</div>
+        <div class="chat-heading-copy">
+          <strong>Genie Assistant</strong>
+          <span><span class="status-dot"></span> Ready to help</span>
+        </div>
+        <button id="closeGenie" class="genie-close" type="button" aria-label="Close Genie">×</button>
+      </div>
+
+      <div class="chat-intro">Hey there, hungry human! 👋<br>What can I help you find today?</div>
+      <div class="suggestions">
+        <button class="suggestion" data-prompt="Show me restaurants in Bengaluru" type="button">📍 Find restaurants</button>
+        <button class="suggestion" data-prompt="Show my cart" type="button">🛒 View my cart</button>
+        <button class="suggestion" data-prompt="Preview my order" type="button">✨ Preview order</button>
+      </div>
+
+      <div id="chatMessages" class="chat-messages" aria-live="polite">
+        <div class="chat-message genie-message">
+          <span class="message-avatar">🧞‍♂️</span>
+          <div class="message-bubble">Hello! I'm Genie. Tell me what you're craving!</div>
+        </div>
+      </div>
+
+      <form id="chatForm" class="chat-input-row">
+        <input id="chatInput" type="text" placeholder="I'm craving something..." maxlength="2000" autocomplete="off" required>
+        <button class="send-btn" type="submit" aria-label="Send message">↑</button>
+      </form>
+      <div class="chat-footnote">🔐 Orders require your explicit confirmation.</div>
+    </section>
+  </div>
+
+  <footer>
+    <span class="footer-brand">✳ Twiggy Genie</span>
+    <span>Made for food lovers · AI-powered food commerce</span>
+  </footer>
+</body>
+</html>
