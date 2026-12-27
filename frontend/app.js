@@ -1,7 +1,7 @@
 
 "use strict";
 
-const API = "http://127.0.0.1:8000";
+const API = "";
 const $ = (id) => document.getElementById(id);
 
 let accessToken = sessionStorage.getItem("twiggy_access_token") || "";
@@ -795,3 +795,4 @@ if (accessToken) {
 } else {
   setAuthMode("login");
 }
+
