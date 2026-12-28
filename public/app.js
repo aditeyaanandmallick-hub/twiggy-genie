@@ -10,6 +10,9 @@ let noticeTimer = null;
 let cartRefreshInProgress = false;
 let chatRequestInProgress = false;
 let restaurantRequestInProgress = false;
+let refreshPromise = null;
+let checkoutInProgress = false;
+let cartData = null;
 
 class ApiError extends Error {
   constructor(message, status) {
@@ -19,10 +22,52 @@ class ApiError extends Error {
   }
 }
 
-async function apiRequest(path, options = {}) {
+function parseResponse(raw) {
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return { detail: raw };
+  }
+}
+
+async function refreshAccessToken() {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    const response = await fetch(`${API}/api/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" }
+    });
+
+    const data = parseResponse(await response.text());
+
+    if (!response.ok || !data.access_token) {
+      throw new ApiError(
+        data.detail || "Your session has expired.",
+        response.status
+      );
+    }
+
+    accessToken = data.access_token;
+    sessionStorage.setItem("twiggy_access_token", accessToken);
+
+    return accessToken;
+  })();
+
+  try {
+    return await refreshPromise;
+  } finally {
+    refreshPromise = null;
+  }
+}
+
+async function apiRequest(path, options = {}, allowRefresh = true) {
   const headers = {
     "Content-Type": "application/json",
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(accessToken
+      ? { Authorization: `Bearer ${accessToken}` }
+      : {}),
     ...(options.headers || {})
   };
 
@@ -31,19 +76,25 @@ async function apiRequest(path, options = {}) {
   try {
     response = await fetch(`${API}${path}`, {
       ...options,
+      credentials: "include",
       headers
     });
   } catch {
-    throw new Error("Cannot connect to Twiggy Genie. Check that the backend server is running.");
+    throw new Error(
+      "Cannot connect to Twiggy Genie. Check that the backend server is running."
+    );
   }
 
-  const raw = await response.text();
-  let data = {};
+  const data = parseResponse(await response.text());
+  const isAuthEndpoint = path.startsWith("/api/auth/");
 
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    data = { detail: raw };
+  if (response.status === 401 && allowRefresh && !isAuthEndpoint) {
+    try {
+      await refreshAccessToken();
+      return apiRequest(path, options, false);
+    } catch {
+      // Handle the original response below.
+    }
   }
 
   if (!response.ok) {
@@ -68,9 +119,10 @@ function showNotice(message) {
   notice.classList.remove("hidden");
 
   clearTimeout(noticeTimer);
+
   noticeTimer = setTimeout(() => {
     notice.classList.add("hidden");
-  }, 3500);
+  }, 4500);
 }
 
 function setAuthMode(mode) {
@@ -116,8 +168,9 @@ function setAuthMode(mode) {
 }
 
 $("authSwitchButton").addEventListener("click", () => {
-  if ($("authSubmit").disabled) return;
-  setAuthMode(authMode === "login" ? "signup" : "login");
+  if (!$("authSubmit").disabled) {
+    setAuthMode(authMode === "login" ? "signup" : "login");
+  }
 });
 
 function getAuthErrorMessage(error) {
@@ -187,8 +240,6 @@ async function authenticate(event) {
         })
       });
 
-      // Some signup implementations return a token immediately.
-      // Others create the account and require a separate login.
       if (!result.access_token) {
         result = await apiRequest("/api/auth/login", {
           method: "POST",
@@ -202,20 +253,23 @@ async function authenticate(event) {
       });
     }
 
-    if (!result || !result.access_token) {
-      throw new Error("The server did not return an access token. Please try signing in.");
+    if (!result?.access_token) {
+      throw new Error("The server did not return an access token.");
     }
 
     setAuthenticated(result.access_token);
 
-    showNotice(signingUp
-      ? "Your Twiggy account is ready. Welcome!"
-      : "Welcome back to Twiggy Genie!");
+    showNotice(
+      signingUp
+        ? "Your Twiggy account is ready. Welcome!"
+        : "Welcome back to Twiggy Genie!"
+    );
 
   } catch (error) {
     errorBox.textContent = getAuthErrorMessage(error);
   } finally {
     button.disabled = false;
+
     button.innerHTML = authMode === "signup"
       ? 'Create account <span>→</span>'
       : 'Let\'s go <span>→</span>';
@@ -235,11 +289,13 @@ function setAuthenticated(token) {
 
   closeGenie();
   showRestaurantView();
-
   loadRestaurants();
 
-  // Update the cart without opening or interacting with Genie.
-  refreshCartData().catch(() => {});
+  refreshCartData().catch((error) => {
+    if (!handleSessionError(error)) {
+      console.error("Initial cart refresh failed:", error);
+    }
+  });
 }
 
 function resetChat() {
@@ -251,9 +307,27 @@ function resetChat() {
   );
 }
 
-function logout(message = "") {
+async function logout(message = "") {
+  const token = accessToken;
+
   accessToken = "";
   sessionStorage.removeItem("twiggy_access_token");
+  cartData = null;
+
+  if (token) {
+    try {
+      await fetch(`${API}/api/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        }
+      });
+    } catch {
+      // Local logout still succeeds.
+    }
+  }
 
   $("appView").classList.add("hidden");
   $("logoutBtn").classList.add("hidden");
@@ -272,9 +346,7 @@ function logout(message = "") {
   resetChat();
   setAuthMode("login");
 
-  if (message) {
-    $("loginError").textContent = message;
-  }
+  if (message) $("loginError").textContent = message;
 }
 
 $("logoutBtn").addEventListener("click", () => logout());
@@ -316,7 +388,8 @@ async function loadRestaurants() {
   restaurantRequestInProgress = true;
 
   const grid = $("restaurantGrid");
-  grid.innerHTML = '<div class="empty-state">🍽️ Finding delicious places...</div>';
+  grid.innerHTML =
+    '<div class="empty-state">🍽️ Finding delicious places...</div>';
 
   const params = new URLSearchParams();
   const city = $("cityFilter").value.trim();
@@ -324,6 +397,7 @@ async function loadRestaurants() {
 
   if (city) params.set("city", city);
   if (cuisine) params.set("cuisine", cuisine);
+
   params.set("open_only", "false");
 
   try {
@@ -333,7 +407,8 @@ async function loadRestaurants() {
     grid.replaceChildren();
 
     if (!restaurants.length) {
-      grid.innerHTML = '<div class="empty-state">No restaurants found. Try another city or cuisine.</div>';
+      grid.innerHTML =
+        '<div class="empty-state">No restaurants found. Try another city or cuisine.</div>';
       return;
     }
 
@@ -358,8 +433,8 @@ async function loadRestaurants() {
       ].filter(Boolean).join(" · ");
 
       const description = document.createElement("p");
-      description.textContent = restaurant.description ||
-        "Explore the menu and discover delicious dishes.";
+      description.textContent =
+        restaurant.description || "Explore the menu and discover delicious dishes.";
 
       const bottom = document.createElement("div");
       bottom.className = "card-bottom";
@@ -373,6 +448,7 @@ async function loadRestaurants() {
       button.type = "button";
       button.textContent = "Order Now →";
       button.disabled = !restaurant.id;
+
       button.addEventListener("click", () => loadMenu(restaurant));
 
       bottom.append(status, button);
@@ -401,7 +477,7 @@ function showRestaurantView() {
 }
 
 async function loadMenu(restaurant) {
-  if (!restaurant || !restaurant.id) {
+  if (!restaurant?.id) {
     showNotice("Restaurant details are unavailable.");
     return;
   }
@@ -411,6 +487,7 @@ async function loadMenu(restaurant) {
 
   $("menuTitle").textContent = `${restaurant.name || "Restaurant"} — Menu`;
   $("menuRestaurantIcon").textContent = restaurantEmoji(restaurant.cuisine);
+
   $("menuRestaurantMeta").textContent = [
     restaurant.cuisine || "",
     restaurant.city || "",
@@ -438,7 +515,8 @@ async function loadMenu(restaurant) {
     menu.replaceChildren();
 
     if (!dishes.length) {
-      menu.innerHTML = '<div class="empty-state">No dishes are currently listed.</div>';
+      menu.innerHTML =
+        '<div class="empty-state">No dishes are currently listed.</div>';
       return;
     }
 
@@ -453,13 +531,18 @@ async function loadMenu(restaurant) {
       title.textContent = dish.name || "Dish";
 
       const description = document.createElement("p");
+
+      const allergens = Array.isArray(dish.allergens)
+        ? dish.allergens.join(", ")
+        : typeof dish.allergens === "string"
+          ? dish.allergens
+          : "";
+
       description.textContent = [
         dish.veg_type || "",
         dish.spice_level ? `Spice: ${dish.spice_level}` : "",
         dish.jain_friendly ? "Jain friendly" : "",
-        dish.allergens
-          ? `Allergens: ${Array.isArray(dish.allergens) ? dish.allergens.join(", ") : dish.allergens}`
-          : ""
+        allergens ? `Allergens: ${allergens}` : ""
       ].filter(Boolean).join(" · ");
 
       info.append(title, description);
@@ -476,14 +559,43 @@ async function loadMenu(restaurant) {
       add.type = "button";
       add.textContent = "Add to Cart +";
 
-      add.addEventListener("click", () => {
-        if (!dish.name) {
+      // Add directly to the cart. Never open Genie here.
+      add.addEventListener("click", async () => {
+        if (!dish.id) {
           showNotice("Dish information is unavailable.");
           return;
         }
 
-        openGenie();
-        sendChat(`Add ${dish.name} to my cart`);
+        if (!restaurant.is_open) {
+          showNotice("This restaurant is currently closed.");
+          return;
+        }
+
+        if (add.disabled) return;
+
+        add.disabled = true;
+        add.textContent = "Adding...";
+
+        try {
+          await apiRequest("/api/cart/items", {
+            method: "POST",
+            body: JSON.stringify({
+              dish_id: dish.id,
+              quantity: 1
+            })
+          });
+
+          await refreshCartData();
+          showNotice(`${dish.name || "Dish"} added to your cart.`);
+
+        } catch (error) {
+          if (!handleSessionError(error)) {
+            showNotice(`Could not add item: ${error.message}`);
+          }
+        } finally {
+          add.disabled = false;
+          add.textContent = "Add to Cart +";
+        }
       });
 
       action.append(price, add);
@@ -588,7 +700,10 @@ $("genieLauncher").addEventListener("click", openGenie);
 $("closeGenie").addEventListener("click", closeGenie);
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("geniePanel").classList.contains("hidden")) {
+  if (
+    event.key === "Escape" &&
+    !$("geniePanel").classList.contains("hidden")
+  ) {
     closeGenie();
   }
 });
@@ -597,7 +712,8 @@ function addChatMessage(message, type) {
   const container = $("chatMessages");
   const row = document.createElement("div");
 
-  row.className = `chat-message ${type === "user" ? "user-message" : "genie-message"}`;
+  row.className =
+    `chat-message ${type === "user" ? "user-message" : "genie-message"}`;
 
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
@@ -622,7 +738,10 @@ async function sendChat(message) {
 
   addChatMessage(cleanMessage, "user");
 
-  const sendButton = $("chatForm").querySelector('button[type="submit"]');
+  const sendButton = $("chatForm").querySelector(
+    'button[type="submit"]'
+  );
+
   if (sendButton) sendButton.disabled = true;
 
   try {
@@ -640,8 +759,15 @@ async function sendChat(message) {
       showNotice("Safety protection: request blocked.");
     }
 
-    if (result.action === "view_cart" || result.action === "add_to_cart") {
-      renderCart(result.data);
+    if (
+      result.action === "view_cart" ||
+      result.action === "add_to_cart"
+    ) {
+      if (result.data?.items) {
+        renderCart(result.data);
+      } else {
+        await refreshCartData();
+      }
     } else if (cleanMessage.toLowerCase().includes("cart")) {
       await refreshCartData();
     }
@@ -653,11 +779,21 @@ async function sendChat(message) {
         "genie"
       );
     }
-
   } finally {
     chatRequestInProgress = false;
     if (sendButton) sendButton.disabled = false;
   }
+}
+
+/* Cart rendering and individual deletion */
+
+function createCartButton(label, className, handler) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", handler);
+  return button;
 }
 
 function renderCart(data) {
@@ -668,13 +804,20 @@ function renderCart(data) {
     return;
   }
 
+  cartData = data;
   container.replaceChildren();
 
   if (!data.items.length) {
-    const empty = document.createElement("p");
-    empty.className = "muted";
-    empty.textContent = "Your cart is currently empty. Time to find something delicious!";
-    container.append(empty);
+    const empty = document.createElement("div");
+    empty.className = "cart-empty-art";
+    empty.textContent = "🥡";
+
+    const message = document.createElement("p");
+    message.className = "muted";
+    message.textContent =
+      "Your cart is currently empty. Time to find something delicious!";
+
+    container.append(empty, message);
     return;
   }
 
@@ -682,16 +825,35 @@ function renderCart(data) {
     const row = document.createElement("div");
     row.className = "cart-item";
 
+    const details = document.createElement("div");
+    details.className = "cart-item-details";
+
     const name = document.createElement("span");
-    name.textContent = `${item.dish || item.name || item.dish_name || "Dish"} × ${item.quantity ?? 1}`;
+    name.textContent =
+      `${item.name || item.dish || item.dish_name || "Dish"} × ${item.quantity ?? 1}`;
+
+    const restaurant = document.createElement("small");
+    restaurant.textContent = item.restaurant_name || "";
+
+    details.append(name, restaurant);
 
     const amount = document.createElement("strong");
+
     const lineTotal = item.line_total ??
-      ((Number(item.unit_price) || 0) * (Number(item.quantity) || 1));
+      (
+        (Number(item.unit_price) || 0) *
+        (Number(item.quantity) || 1)
+      );
 
     amount.textContent = `₹${lineTotal}`;
 
-    row.append(name, amount);
+    const remove = createCartButton(
+      "Remove",
+      "cart-remove-btn",
+      () => removeCartItem(item.dish_id, remove)
+    );
+
+    row.append(details, amount, remove);
     container.append(row);
   });
 
@@ -704,39 +866,67 @@ function renderCart(data) {
     ["Total", data.total]
   ].forEach(([label, value]) => {
     const line = document.createElement("div");
+
     line.className = label === "Total" ? "cart-total" : "";
     line.textContent = `${label}: ₹${value ?? 0}`;
+
     totals.append(line);
   });
 
   container.append(totals);
+
+  const checkout = createCartButton(
+    "Place Order →",
+    "primary-btn full-btn cart-checkout-btn",
+    placeOrder
+  );
+
+  checkout.disabled = checkoutInProgress;
+
+  container.append(checkout);
 }
 
-/*
- * Cart refresh is intentionally independent of the Genie interface.
- * It does not open, close, or send a message to the Genie panel.
- */
+async function removeCartItem(dishId, button) {
+  if (!dishId || button.disabled) return;
+
+  button.disabled = true;
+  button.textContent = "Removing...";
+
+  try {
+    await apiRequest(
+      `/api/cart/items/${encodeURIComponent(dishId)}`,
+      { method: "DELETE" }
+    );
+
+    await refreshCartData();
+    showNotice("Item removed from your cart.");
+
+  } catch (error) {
+    if (!handleSessionError(error)) {
+      showNotice(`Could not remove item: ${error.message}`);
+    }
+
+    button.disabled = false;
+    button.textContent = "Remove";
+  }
+}
+
+/* Direct cart refresh. This never opens Genie. */
+
 async function refreshCartData() {
-  if (!accessToken || cartRefreshInProgress) return;
+  if (!accessToken) return null;
+
+  if (cartRefreshInProgress) return cartData;
 
   cartRefreshInProgress = true;
 
   try {
-    const result = await apiRequest("/api/agent/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        message: "Show my cart",
-        user_confirmed: false
-      })
+    const result = await apiRequest("/api/cart", {
+      method: "GET"
     });
 
-    if (result.action === "view_cart" && result.data) {
-      renderCart(result.data);
-    } else if (result.data && Array.isArray(result.data.items)) {
-      renderCart(result.data);
-    } else {
-      throw new Error(result.message || "Unable to refresh the cart.");
-    }
+    renderCart(result);
+    return result;
 
   } finally {
     cartRefreshInProgress = false;
@@ -762,12 +952,175 @@ $("viewCartBtn").addEventListener("click", async (event) => {
     if (!handleSessionError(error)) {
       showNotice(`Cart refresh failed: ${error.message}`);
     }
-
   } finally {
     button.disabled = false;
     button.textContent = "↻ Refresh cart";
   }
 });
+
+/* Checkout: preview, explicit confirmation, then place order. */
+
+async function placeOrder() {
+  if (checkoutInProgress) return;
+
+  checkoutInProgress = true;
+
+  try {
+    const cart = await refreshCartData();
+
+    if (!cart || !cart.items?.length) {
+      showNotice("Your cart is empty.");
+      return;
+    }
+
+    const restaurantIds = new Set(
+      cart.items.map((item) => item.restaurant_id)
+    );
+
+    if (restaurantIds.size !== 1) {
+      showNotice(
+        "Please order from one restaurant at a time. Remove items from other restaurants."
+      );
+      return;
+    }
+
+    if (
+      cart.within_budget === false
+    ) {
+      showNotice(
+        `Your cart total exceeds your saved budget of ₹${cart.max_budget}.`
+      );
+      return;
+    }
+
+    const checkoutButton = $("cartContent").querySelector(
+      ".cart-checkout-btn"
+    );
+
+    if (checkoutButton) {
+      checkoutButton.disabled = true;
+      checkoutButton.textContent = "Preparing order...";
+    }
+
+    const preview = await apiRequest("/api/orders/preview", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+
+    if (!preview.success || !preview.confirmation_id) {
+      throw new Error(preview.message || "Could not prepare your order.");
+    }
+
+    const summary = [
+      "Please review your order:",
+      "",
+      ...preview.items.map(
+        (item) =>
+          `${item.name} × ${item.quantity} — ₹${item.line_total}`
+      ),
+      "",
+      `Subtotal: ₹${preview.subtotal}`,
+      `Delivery fee: ₹${preview.delivery_fee}`,
+      `Total: ₹${preview.total}`,
+      "",
+      "Do you want to confirm and place this order?"
+    ].join("\n");
+
+    const confirmed = window.confirm(summary);
+
+    if (!confirmed) {
+      showNotice("Checkout cancelled. Your cart is unchanged.");
+      return;
+    }
+
+    const payload = {
+      confirmation_id: preview.confirmation_id
+    };
+
+    let result = await apiRequest("/api/orders/place", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+
+    // Orders above ₹2,000 require a second explicit confirmation.
+    if (result.requires_additional_confirmation) {
+      const highValueConfirmed = window.confirm(
+        `${result.reason}\n\nYour order total is ₹${preview.total}.\n\nDo you want to provide the additional confirmation?`
+      );
+
+      if (!highValueConfirmed) {
+        showNotice(
+          "Additional confirmation declined. No order was placed."
+        );
+        return;
+      }
+
+      result = await apiRequest("/api/orders/place", {
+        method: "POST",
+        body: JSON.stringify({
+          confirmation_id: preview.confirmation_id,
+          high_value_confirmation_id:
+            result.high_value_confirmation_id
+        })
+      });
+    }
+
+    if (!result.success || !result.order_created) {
+      throw new Error(
+        result.reason || result.message || "The order was not created."
+      );
+    }
+
+    await refreshCartData();
+
+    showNotice(
+      `Order placed successfully! Order ID: ${result.order_id}. Total: ₹${result.total}.`
+    );
+
+    // Show a clear confirmation in the cart area.
+    const confirmation = document.createElement("div");
+    confirmation.className = "order-success";
+
+    const heading = document.createElement("h3");
+    heading.textContent = "🎉 Order placed successfully!";
+
+    const orderNumber = document.createElement("p");
+    orderNumber.textContent = `Order ID: ${result.order_id}`;
+
+    const orderTotal = document.createElement("p");
+    orderTotal.textContent = `Total paid/recorded: ₹${result.total}`;
+
+    const orderStatus = document.createElement("p");
+    orderStatus.textContent = `Status: ${result.status}`;
+
+    confirmation.append(
+      heading,
+      orderNumber,
+      orderTotal,
+      orderStatus
+    );
+
+    $("cartContent").append(confirmation);
+
+  } catch (error) {
+    if (!handleSessionError(error)) {
+      showNotice(`Checkout failed: ${error.message}`);
+    }
+  } finally {
+    checkoutInProgress = false;
+
+    const checkoutButton = $("cartContent").querySelector(
+      ".cart-checkout-btn"
+    );
+
+    if (checkoutButton) {
+      checkoutButton.disabled = false;
+      checkoutButton.textContent = "Place Order →";
+    }
+  }
+}
+
+/* Chat interactions */
 
 $("chatForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -790,9 +1143,9 @@ document.querySelectorAll(".suggestion").forEach((button) => {
 });
 
 /* Restore an existing session or show the sign-in screen. */
+
 if (accessToken) {
   setAuthenticated(accessToken);
 } else {
   setAuthMode("login");
 }
-
